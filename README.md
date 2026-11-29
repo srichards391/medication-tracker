@@ -110,6 +110,8 @@ iPhone reads the icon once, when you add Meds to the Home Screen. Updating Meds 
 
 Mac: remove Meds from the Dock (and from Applications if Safari put it there), then File → Add to Dock again. Same steps 1, 3 and 5.
 
+**Starting fresh instead** (a clean med list, no old history): first archive the old sync copy so nothing pulls it back in. On gist.github.com, open the `meds-sync` gist, Edit, and change its description to `meds-sync-archive` (Meds only looks for the exact name `meds-sync`; the old data stays there, restorable by changing the name back). Then re-add the icon on both devices, enter your meds on one, and connect sync on that one first; it creates a new gist, and the second device pulls from it. Re-enable push on both and replace the `PUSH_SUBSCRIPTION` secret with the two new subscriptions.
+
 ## Backup
 
 Settings → Backup → **Export** downloads everything as JSON. **Import** accepts files from any version. With sync on, Import merges the file in (newer wins, nothing deleted) instead of replacing.

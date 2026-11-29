@@ -12,7 +12,7 @@ A whole-number release: a v3.2 device syncing with a v4.0 one never sees a bedti
   - **History**: every past schedule with its start and end dates, weekly total, and what changed ("Tue 5 mg → 7.5 mg").
   - **Next INR check** date on the card. Today flags it the day before and on the day, every push reminder those days ends with "INR check tomorrow." / "INR check today.", and the calendar file adds an all-day event with an alert at 9 AM the day before.
   - Its reminder leads with the dose: "Warfarin 5 mg tonight. Also with dinner: … Tap to log." A 0 mg day says "no dose tonight".
-- **New app icon**: same teal, a white and amber capsule, and a crescent moon for Bedtime. Source in `icons/icon.svg`. A Home Screen icon only picks it up when re-added (see README before you do).
+- **New app icon**: a white and navy capsule on red, with a crescent moon for Bedtime. The app itself stays teal (red inside the app reads as warnings). Source in `icons/icon.svg`. A Home Screen icon only picks it up when re-added (see README before you do).
 - Sync: a copy written by a v3.2 device lacks bedtime doses. The full copy now always wins that tie on the doses themselves, from either side. The INR flag, check date and bedtime time pass through a v3.2 device untouched. Tested against the real v3.2 core (tests/fixtures/sync-core-v3.2.js).
 - Tests: 106.
 
