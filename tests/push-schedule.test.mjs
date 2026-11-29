@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { dueSlot, minutesFromTarget, parseHHMM, parseSubscriptions, targetDay, MESSAGES, SLOT_IDS } from '../scripts/push-schedule.mjs';
 
-const TIMES = { morning: '08:00', afternoon: '14:00', evening: '18:00', bedtime: '23:30' };
+const TIMES = { morning: '08:00', afternoon: '12:00', evening: '18:00', bedtime: '23:30' };
 
 // Read the cron lines straight from the workflow so the test breaks if they drift.
 const yml = fs.readFileSync(new URL('../.github/workflows/push-reminders.yml', import.meta.url), 'utf8');

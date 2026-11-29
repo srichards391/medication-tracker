@@ -57,8 +57,8 @@ test('the push reminder carries the right dose for the day it fires, and skips w
   s.logs[logKey(WEEK.Thu, 'evening', 'meto')] = taken('2026-10-01T22:00:00.000Z', '25 mg');
   assert.equal(reminderBody(s, 'evening', WEEK.Thu), 'With dinner: Warfarin 8 mg. Tap to log.');
   s.logs[logKey(WEEK.Thu, 'evening', 'warf')] = taken('2026-10-01T22:01:00.000Z', '8 mg');
-  assert.equal(reminderBody(s, 'evening', WEEK.Thu), 'All evening meds already logged.');
-  assert.equal(reminderBody(state([ibuprofen()]), 'morning', WEEK.Mon), 'No morning meds scheduled today.');
+  assert.equal(reminderBody(s, 'evening', WEEK.Thu), 'All dinner meds already logged.');
+  assert.equal(reminderBody(state([ibuprofen()]), 'morning', WEEK.Mon), 'No breakfast meds scheduled today.');
 });
 
 // ---------- schedule history ----------

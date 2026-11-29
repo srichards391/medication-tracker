@@ -1,7 +1,7 @@
 {
   "name": "Meds",
   "short_name": "Meds",
-  "description": "Daily medication log: what to take morning, afternoon, evening and bedtime, and whether you already took it.",
+  "description": "Daily medication log: what to take at breakfast, lunch, dinner and bedtime, and whether you already took it.",
   "start_url": "./#today",
   "scope": "./",
   "display": "standalone",

@@ -2,8 +2,8 @@
 
 A small, installable web app for one job: knowing what to take and when, and whether you already did.
 
-- **Today**: Morning, Afternoon, Evening and Bedtime cards. Tap a med to mark it taken (it stamps the time). Tap again to undo. "Take all" logs the whole slot. Use ‹ to fix a day you forgot to log.
-- **Meds**: grouped by time of day like Today. Add, edit, reorder, pause, delete. Scheduled at any mix of morning, afternoon, evening and bedtime. Most meds have one dose; a med can instead have a different dose at each time of day, a different dose each weekday, or both. Or as needed (PRN), with an optional daily limit ("up to 2 a day") that Today enforces.
+- **Today**: Breakfast, Lunch, Dinner and Bedtime cards, because meds go with food. Tap a med to mark it taken (it stamps the time). Tap again to undo. "Take all" logs the whole slot. Use ‹ to fix a day you forgot to log.
+- **Meds**: grouped by time of day like Today. Add, edit, reorder, pause, delete. Scheduled at any mix of breakfast, lunch, dinner and bedtime. Most meds have one dose; a med can instead have a different dose at each time of day, a different dose each weekday, or both. Or as needed (PRN), with an optional daily limit ("up to 2 a day") that Today enforces.
 - **Doses by meal, day and over time**: a med can be 200 mg at breakfast and 600 mg at dinner, or 8 mg on Thursday and Sunday and 6 mg the rest of the week, as one entry. Changing a dose starts on a day you pick; earlier days keep what applied then, and every logged dose keeps the dose it was logged at.
 - **Bedtime**: its own time of day, default 11:30 PM. From midnight to 4 AM, Today still shows last night's bedtime meds, so a late dose counts for the right night.
 - **Coumadin / INR**: mark a med "Dose set by INR checks" and Today opens with its dose for today. After each INR check, **Enter new schedule** takes the clinic's dose for each weekday and a start date; **History** shows every past schedule and what changed. A **Next INR check** date gets a reminder the day before (Today, push, and the calendar file).
@@ -69,15 +69,15 @@ Dose and schedule changes merge one version at a time: change warfarin's dose on
 
 ### Push notifications (v1.1)
 
-GitHub Actions sends a push notification at each reminder time (morning, afternoon, evening, bedtime). Tapping it opens Today.
+GitHub Actions sends a push notification at each reminder time (breakfast, lunch, dinner, bedtime). Tapping it opens Today.
 
-- Times live in `.github/workflows/push-reminders.yml` (`MORNING_TIME`, `AFTERNOON_TIME`, `EVENING_TIME`, `BEDTIME_TIME`, New York time), **not** in the app. The app's Settings times are for "due" status and the calendar file. Keep them matching. The workflow file explains how to change the cron lines.
+- Times live in `.github/workflows/push-reminders.yml` (`MORNING_TIME` for breakfast, `AFTERNOON_TIME` for lunch, `EVENING_TIME` for dinner, `BEDTIME_TIME`, New York time), **not** in the app. The app's Settings times are for "due" status and the calendar file. Keep them matching. The workflow file explains how to change the cron lines.
 - The app never sends anything itself. It subscribes, and you paste the subscription into the repo secret `PUSH_SUBSCRIPTION` (one object, or a JSON list `[ ... , ... ]` for iPhone and Mac). The private key is the repo secret `VAPID_PRIVATE_KEY`.
 - GitHub can't see your meds, so it sends a plain "Morning meds" signal. When it arrives, your device fills in the meds and doses still to take for that slot today (e.g. "With dinner: Warfarin 8 mg. Tap to log."), from its own copy of your data. As-needed meds are never included. An INR-dosed med leads with its dose ("Warfarin 5 mg tonight."), and on the day before an INR check every reminder ends with "INR check tomorrow." The INR date never goes to GitHub; your device adds it. If it can't read that copy it falls back to "With breakfast. Tap to log." Note this puts med names on the lock screen; to hide them, iPhone Settings → Notifications → Meds → Show Previews → When Unlocked.
 - If a device's subscription expires, the workflow run fails with "Subscription expired…" and GitHub emails you. Re-enable push in Settings and update the secret.
 - **GitHub pauses scheduled workflows after 60 days with no commits to the repo.** If reminders stop, open the Actions tab, pick "Push reminders", and click "Enable workflow".
 - GitHub sometimes runs scheduled jobs late (the script still sends up to 45 minutes after the target) and, rarely, skips one. **Keep the calendar reminders below as a backup.** Don't make push your only reminder.
-- To test: Actions → Push reminders → Run workflow → pick `morning` → Run.
+- To test: Actions → Push reminders → Run workflow → pick `morning` (breakfast), `afternoon` (lunch), `evening` (dinner) or `bedtime` → Run.
 
 ### Calendar reminders (fallback, still works)
 

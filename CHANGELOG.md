@@ -4,7 +4,8 @@ Point releases add. Whole numbers change something an old edition would notice.
 
 ## v4.0 (11/29/2026)
 A whole-number release: a v3.2 device syncing with a v4.0 one never sees a bedtime dose. Update both iPhone and Mac.
-- **Bedtime.** A fourth time of day after Evening, on Today and the Meds tab. Move any med there from its edit form (When → Bedtime, starting on a day you pick; earlier days keep their old time). Default reminder time 11:30 PM (Settings), with its own calendar alert and push reminder (`BEDTIME_TIME` and two new cron lines in `push-reminders.yml`).
+- **Named for meals.** Morning, Afternoon and Evening are now Breakfast, Lunch and Dinner, since meds go with food. Lunch's default reminder time is 12:00 PM (it was 2:00 PM for Afternoon; push moves too). Nothing about saved doses or logs changes.
+- **Bedtime.** A fourth time of day after Dinner, on Today and the Meds tab. Move any med there from its edit form (When → Bedtime, starting on a day you pick; earlier days keep their old time). Default reminder time 11:30 PM (Settings), with its own calendar alert and push reminder (`BEDTIME_TIME` and two new cron lines in `push-reminders.yml`).
 - **Late nights count for the right night.** From midnight to 4 AM, Today shows last night's Bedtime card, so a bedtime dose logged at 12:20 AM is recorded for the night it belongs to. Push reminders now carry the date they're for, so a reminder GitHub runs late after midnight still shows that night's doses. If Meds stays open across midnight, Today now rolls over to the new day on its own.
 - **Coumadin (INR) schedule.** Mark a med "Dose set by INR checks" (Today offers to for warfarin or Coumadin). Then:
   - Today opens with its dose for today in large type ("5 mg tonight, with dinner"), and whether it's taken.

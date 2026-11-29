@@ -47,7 +47,7 @@
  *     dose: the dose as it was when logged. Later schedule edits never change it.
  *       Logs written by v1.x have no dose; the schedule for that day is shown instead.
  *
- *   settings: { breakfast, afternoon, dinner, bedtime, inrNextCheck, updatedAt }
+ *   settings: { breakfast, afternoon (shown as Lunch, default 12:00), dinner, bedtime, inrNextCheck, updatedAt }
  *     bedtime: "HH:MM", default 23:30. From midnight to 4 AM, bedtime means last night (slotDayKey).
  *     inrNextCheck: "YYYY-MM-DD" of the next INR blood test, or "". Devices on v3.2 keep both
  *       (they copy unknown settings fields).
@@ -69,7 +69,7 @@
   const EPOCH = '1970-01-01T00:00:00.000Z';
   const TOMBSTONE_DAYS = 90;
   const PBKDF2_ITERATIONS = 200000;
-  const DEFAULT_SETTINGS = { breakfast: '08:00', afternoon: '14:00', dinner: '18:00', bedtime: '23:30', inrNextCheck: '' };
+  const DEFAULT_SETTINGS = { breakfast: '08:00', afternoon: '12:00', dinner: '18:00', bedtime: '23:30', inrNextCheck: '' };
   const SLOT_IDS = ['morning', 'afternoon', 'evening', 'bedtime'];
   const NIGHT_END_HOUR = 4; // until 4 AM, "bedtime" is still last night's
   const LEGACY_SLOT_IDS = ['morning', 'evening']; // the slots devices on v2.x and v1.x know
@@ -117,11 +117,13 @@
   //   { morning: null, afternoon: null, evening: ['2 mg', '1 mg', …] }  different by weekday
   //   { morning: '5 mg', afternoon: null, evening: '5 mg' }            neither
   const cleanDose = (s) => String(s == null ? '' : s).trim();
-  const SLOT_NAMES = { morning: 'breakfast', afternoon: 'afternoon', evening: 'dinner', bedtime: 'bedtime' };
-  // How a reminder opens: "With breakfast: …", "This afternoon: …", "With dinner: …", "At bedtime: …".
-  const SLOT_PHRASES = { morning: 'With breakfast', afternoon: 'This afternoon', evening: 'With dinner', bedtime: 'At bedtime' };
+  // Slots are named for meals on screen (since v4.0): Breakfast, Lunch, Dinner, Bedtime. The ids
+  // stay morning/afternoon/evening/bedtime, because they're in every saved log key and schedule.
+  const SLOT_NAMES = { morning: 'breakfast', afternoon: 'lunch', evening: 'dinner', bedtime: 'bedtime' };
+  // How a reminder opens: "With breakfast: …", "With lunch: …", "With dinner: …", "At bedtime: …".
+  const SLOT_PHRASES = { morning: 'With breakfast', afternoon: 'With lunch', evening: 'With dinner', bedtime: 'At bedtime' };
   // When an INR-dosed med is due, in its reminder: "Warfarin 5 mg tonight".
-  const SLOT_WHEN = { morning: 'this morning', afternoon: 'this afternoon', evening: 'tonight', bedtime: 'tonight' };
+  const SLOT_WHEN = { morning: 'this morning', afternoon: 'at lunch', evening: 'tonight', bedtime: 'tonight' };
   const emptyDoses = () => Object.fromEntries(SLOT_IDS.map((s) => [s, null]));
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -593,9 +595,10 @@
     const note = inrCheckNote(state.settings, dayKey);
     const end = (s) => (note ? `${s} ${note}` : s);
     const due = slotMeds(state, slotId, dayKey);
-    if (due.length === 0) return end(`No ${slotId} meds scheduled today.`);
+    const word = SLOT_NAMES[slotId] || slotId;
+    if (due.length === 0) return end(`No ${word} meds scheduled today.`);
     const left = due.filter((x) => !(state.logs[logKey(dayKey, slotId, x.med.id)] || {}).takenAt);
-    if (left.length === 0) return end(`All ${slotId} meds already logged.`);
+    if (left.length === 0) return end(`All ${word} meds already logged.`);
     const named = (x) => x.med.name + (x.dose ? ` ${x.dose}` : '');
     const inr = left.filter((x) => x.med.inr), rest = left.filter((x) => !x.med.inr);
     const when = SLOT_WHEN[slotId] || 'now';

@@ -16,13 +16,14 @@
   const OLD_STORE_KEY = 'meds.v1'; // left in place after migrating, as a just-in-case copy
   const SYNC_KEY = 'meds.sync';    // token, passphrase, gist id. This device only: never synced or exported.
   const Core = window.MedsSyncCore;
+  // Named for meals, since meds go with food (v4.0). Ids are unchanged: they're in every log key.
   const SLOTS = [
-    { id: 'morning', title: 'Morning', meal: 'with breakfast', icon: '☀️', settingKey: 'breakfast', defaultTime: '08:00' },
-    { id: 'afternoon', title: 'Afternoon', meal: 'midday', icon: '🌤️', settingKey: 'afternoon', defaultTime: '14:00' },
-    { id: 'evening', title: 'Evening', meal: 'with dinner', icon: '🌙', settingKey: 'dinner', defaultTime: '18:00' },
+    { id: 'morning', title: 'Breakfast', meal: 'with food', icon: '🍳', settingKey: 'breakfast', defaultTime: '08:00' },
+    { id: 'afternoon', title: 'Lunch', meal: 'with food', icon: '🥪', settingKey: 'afternoon', defaultTime: '12:00' },
+    { id: 'evening', title: 'Dinner', meal: 'with food', icon: '🍽️', settingKey: 'dinner', defaultTime: '18:00' },
     { id: 'bedtime', title: 'Bedtime', meal: 'before bed', icon: '🛏️', settingKey: 'bedtime', defaultTime: '23:30' },
   ];
-  const SLOT_LABEL = { morning: 'Breakfast', afternoon: 'Afternoon', evening: 'Dinner', bedtime: 'Bedtime' };
+  const SLOT_LABEL = { morning: 'Breakfast', afternoon: 'Lunch', evening: 'Dinner', bedtime: 'Bedtime' };
   const slotById = (id) => SLOTS.find((s) => s.id === id);
 
   // Half-updated install (new page, old script, or the reverse): show nothing about doses.
@@ -381,7 +382,7 @@
       const takenIso = t.slotId ? takenAt(t.dKey, t.slotId, m.id) : null;
       const lastNight = t.slotId && t.dKey !== todayKey();
       const whenText = !slot ? '' : takenIso ? `Taken ${shortTime(takenIso)} ✓`
-        : `${lastNight ? 'last night' : Core.SLOT_WHEN[t.slotId]}${({ morning: ', with breakfast', evening: ', with dinner', bedtime: ', at bedtime' })[slot.id] || ''}`;
+        : `${lastNight ? 'last night' : Core.SLOT_WHEN[t.slotId]}${({ morning: ', with breakfast', afternoon: '', evening: ', with dinner', bedtime: ', at bedtime' })[slot.id] || ''}`;
       const upcoming = (m.schedule || []).find((v) => v.from > (t.dKey || todayKey()));
       const check = inrCheckLine();
       const zero = Core.isZeroDose(t.dose);
@@ -520,7 +521,7 @@
   });
 
   // ---------- Meds ----------
-  // Grouped the way Today is: Morning, Afternoon, Evening, then As needed, then Paused.
+  // Grouped the way Today is: Breakfast, Lunch, Dinner, Bedtime, then As needed, then Paused.
   // A med taken at two times of day appears under each, with that time's dose.
   function renderMeds() {
     titleEl.textContent = 'Meds';
@@ -938,7 +939,7 @@
     for (const slot of SLOTS) {
       const row = el(`
         <div class="settings-row">
-          <div class="l">${slot.icon} ${slot.title} <small>${slot.meal}. Used for "due" status and calendar reminders.</small></div>
+          <div class="l">${slot.icon} ${slot.title} <small>Used for "due" status and calendar reminders.</small></div>
           <input type="time" value="${esc(state.settings[slot.settingKey] || slot.defaultTime)}">
         </div>`);
       row.querySelector('input').onchange = (e) => {
@@ -1369,7 +1370,7 @@
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     const card = el(`
       <div class="card">
-        <div class="settings-row"><div class="l">Push reminders <small>A notification at each reminder time (breakfast, afternoon, dinner, bedtime), sent by GitHub. Tap it to open Today.</small></div>
+        <div class="settings-row"><div class="l">Push reminders <small>A notification at each reminder time (breakfast, lunch, dinner, bedtime), sent by GitHub. Tap it to open Today.</small></div>
           <button class="btn primary" ${supported ? '' : 'disabled'}>Enable</button></div>
         <div class="push-out" hidden>
           <div class="note">Copy this and paste it into the repo secret <code>PUSH_SUBSCRIPTION</code> (GitHub → medication-tracker → Settings → Secrets and variables → Actions).
@@ -1501,7 +1502,7 @@
         `DTSTART;TZID=${tz}:${dt(slotTime(s, today))}`,
         'DURATION:PT15M',
         'RRULE:FREQ=DAILY',
-        `SUMMARY:${escText(`${s.title} meds ${s.meal}`)}`,
+        `SUMMARY:${escText(`${s.title} meds`)}`,
         `DESCRIPTION:${escText(list + '\nLog them: ' + appUrl)}`,
         `URL:${appUrl}`,
         'BEGIN:VALARM',

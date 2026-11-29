@@ -48,9 +48,9 @@ export function dueSlot(date, times, timeZone = TIME_ZONE) {
 }
 
 export const MESSAGES = {
-  morning: { title: 'Morning meds', body: 'With breakfast. Tap to log.' },
-  afternoon: { title: 'Afternoon meds', body: 'Time for your afternoon meds. Tap to log.' },
-  evening: { title: 'Evening meds', body: 'With dinner. Tap to log.' },
+  morning: { title: 'Breakfast meds', body: 'With breakfast. Tap to log.' },
+  afternoon: { title: 'Lunch meds', body: 'With lunch. Tap to log.' },
+  evening: { title: 'Dinner meds', body: 'With dinner. Tap to log.' },
   bedtime: { title: 'Bedtime meds', body: 'Time for your bedtime meds. Tap to log.' },
 };
 

@@ -3,7 +3,8 @@
 //   VAPID_PRIVATE_KEY  repo secret, private half of the key pair (public half is in ../config.js)
 //   PUSH_SUBSCRIPTION  repo secret, one subscription object or an array of them
 //   MORNING_TIME, AFTERNOON_TIME, EVENING_TIME, BEDTIME_TIME  HH:MM in New York time
-//   FORCE_SLOT         morning, afternoon, evening or bedtime: send right now (manual test run). Empty on scheduled runs.
+//   FORCE_SLOT         morning, afternoon, evening or bedtime (shown as Breakfast, Lunch, Dinner, Bedtime): send right now
+//                      (manual test run). Empty on scheduled runs.
 import { createRequire } from 'node:module';
 import webpush from 'web-push';
 import { dueSlot, MESSAGES, parseSubscriptions, TIME_ZONE, targetDay, nyDayKey } from './push-schedule.mjs';
@@ -18,7 +19,7 @@ function fail(msg) {
 
 const forced = (env.FORCE_SLOT || '').trim();
 const now = new Date();
-const times = { morning: env.MORNING_TIME || '08:00', afternoon: env.AFTERNOON_TIME || '14:00', evening: env.EVENING_TIME || '18:00', bedtime: env.BEDTIME_TIME || '23:30' };
+const times = { morning: env.MORNING_TIME || '08:00', afternoon: env.AFTERNOON_TIME || '12:00', evening: env.EVENING_TIME || '18:00', bedtime: env.BEDTIME_TIME || '23:30' };
 const slot = forced || dueSlot(now, times);
 const nyTime = now.toLocaleTimeString('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' });
 

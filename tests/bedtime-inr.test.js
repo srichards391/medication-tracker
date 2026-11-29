@@ -187,8 +187,8 @@ test('the Coumadin reminder names tonight\'s dose first; the day before a check 
   assert.equal(reminderBody(s, 'evening', TODAY), 'Thinner 8 mg tonight. Also with dinner: Dinner-daily 10 mg. Tap to log. INR check tomorrow.');
   s.logs[logKey(TODAY, 'evening', 'daily')] = taken('2026-11-29T23:00:00.000Z', '10 mg');
   assert.equal(reminderBody(s, 'evening', TODAY), 'Thinner 8 mg tonight. Tap to log. INR check tomorrow.');
-  assert.equal(reminderBody(s, 'morning', TODAY), 'No morning meds scheduled today. INR check tomorrow.');
-  assert.equal(reminderBody(s, 'morning', '2026-11-30'), 'No morning meds scheduled today. INR check today.');
+  assert.equal(reminderBody(s, 'morning', TODAY), 'No breakfast meds scheduled today. INR check tomorrow.');
+  assert.equal(reminderBody(s, 'morning', '2026-11-30'), 'No breakfast meds scheduled today. INR check today.');
   assert.equal(reminderBody(s, 'evening', '2026-12-01'), 'Thinner 6 mg tonight. Also with dinner: Dinner-daily 10 mg. Tap to log.', 'nothing once it has passed');
   // At bedtime it's still "tonight", and a 0 mg day says there's no dose.
   const bed = { ...warfarin(), schedule: [] };
