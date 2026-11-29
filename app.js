@@ -1,4 +1,4 @@
-/* Meds v3.2
+/* Meds v4.0
  * A single-file, no-build web app. Data lives in localStorage on this device and, if sync is
  * turned on, in an encrypted private GitHub Gist shared by your devices.
  * Sections: storage, date helpers, rendering per tab, medication form, as-needed log,
@@ -11,17 +11,20 @@
 
   // When releasing: bump this, VERSION in sync-core.js, CACHE_VERSION in sw.js, version.json,
   // and every ?v= in index.html and sw.js. tests/dosing.test.js fails if any disagree.
-  const APP_VERSION = '3.2';
+  const APP_VERSION = '4.0';
   const STORE_KEY = 'meds.v2';
   const OLD_STORE_KEY = 'meds.v1'; // left in place after migrating, as a just-in-case copy
   const SYNC_KEY = 'meds.sync';    // token, passphrase, gist id. This device only: never synced or exported.
   const Core = window.MedsSyncCore;
+  // Named for meals, since meds go with food (v4.0). Ids are unchanged: they're in every log key.
   const SLOTS = [
-    { id: 'morning', title: 'Morning', meal: 'with breakfast', icon: '☀️', settingKey: 'breakfast', defaultTime: '08:00' },
-    { id: 'afternoon', title: 'Afternoon', meal: 'midday', icon: '🌤️', settingKey: 'afternoon', defaultTime: '14:00' },
-    { id: 'evening', title: 'Evening', meal: 'with dinner', icon: '🌙', settingKey: 'dinner', defaultTime: '18:00' },
+    { id: 'morning', title: 'Breakfast', meal: 'with food', icon: '🍳', settingKey: 'breakfast', defaultTime: '08:00' },
+    { id: 'afternoon', title: 'Lunch', meal: 'with food', icon: '🥪', settingKey: 'afternoon', defaultTime: '12:00' },
+    { id: 'evening', title: 'Dinner', meal: 'with food', icon: '🍽️', settingKey: 'dinner', defaultTime: '18:00' },
+    { id: 'bedtime', title: 'Bedtime', meal: 'before bed', icon: '🛏️', settingKey: 'bedtime', defaultTime: '23:30' },
   ];
-  const SLOT_LABEL = { morning: 'Breakfast', afternoon: 'Afternoon', evening: 'Dinner' };
+  const SLOT_LABEL = { morning: 'Breakfast', afternoon: 'Lunch', evening: 'Dinner', bedtime: 'Bedtime' };
+  const slotById = (id) => SLOTS.find((s) => s.id === id);
 
   // Half-updated install (new page, old script, or the reverse): show nothing about doses.
   // Mixed versions could compute a dose with the wrong rules.
@@ -140,9 +143,11 @@
     save();
   }
 
-  // When logging for a past day, stamp it at that day's slot time rather than "now".
+  // When logging for a past day, stamp it at that day's slot time rather than "now". Last
+  // night's bedtime, logged after midnight, is stamped "now" (it's happening now).
   function stampFor(key, slot) {
-    if (key === todayKey()) return new Date();
+    const now = new Date();
+    if (key === todayKey() || key === Core.slotDayKey(slot.id, now)) return now;
     return slotTime(slot, fromDayKey(key));
   }
 
@@ -215,28 +220,35 @@
       return;
     }
 
-    const weekday = Core.WEEKDAY_NAMES[Core.weekdayOf(key)];
+    if (isToday) renderInrCards();
+    if (isToday) renderInrNudge();
+
+    const now = new Date();
     for (const slot of SLOTS) {
-      const due = medsFor(slot, key);
+      // On today's view, from midnight to 4 AM the Bedtime card is last night's: a bedtime dose
+      // taken at 12:20 AM counts for the night it belongs to.
+      const sKey = isToday ? Core.slotDayKey(slot.id, now) : key;
+      const lastNight = sKey !== key;
+      const weekday = Core.WEEKDAY_NAMES[Core.weekdayOf(sKey)];
+      const due = medsFor(slot, sKey);
       if (due.length === 0) continue;
-      const { total, taken } = slotStatus(key, slot);
-      const now = new Date();
-      const overdue = isToday && taken < total && now > slotTime(slot, now);
+      const { total, taken } = slotStatus(sKey, slot);
+      const overdue = isToday && taken < total && now > slotTime(slot, fromDayKey(sKey));
       const countClass = taken === total ? 'done' : (overdue ? 'overdue' : '');
       const countText = taken === total ? 'All taken ✓' : (overdue ? `${taken} of ${total} · due` : `${taken} of ${total}`);
 
       const card = el(`
         <section class="card">
           <div class="card-head">
-            <h2>${slot.icon} ${slot.title} <span class="sub">${slot.meal}</span></h2>
+            <h2>${slot.icon} ${slot.title} <span class="sub">${lastNight ? 'last night' : slot.meal}</span></h2>
             <span class="count ${countClass}">${countText}</span>
           </div>
         </section>`);
 
       for (const { med: m, version, dose } of due) {
-        const shownTakenAt = takenAt(key, slot.id, m.id);
+        const shownTakenAt = takenAt(sKey, slot.id, m.id);
         // Taken: show the dose saved with the log. Not taken: the dose scheduled for this date.
-        const shownDose = shownTakenAt ? Core.loggedDose(state, key, slot.id, m) : dose;
+        const shownDose = shownTakenAt ? Core.loggedDose(state, sKey, slot.id, m) : dose;
         // Say which way this dose is special, so a different number than yesterday or than the
         // other time of day reads as intended: "Thursday dose", "Breakfast dose", "Thursday dinner dose".
         const byDay = Core.variesByDay(version, slot.id);
@@ -245,6 +257,7 @@
         const changed = shownTakenAt && shownDose !== dose;
         const meta = [
           shownDose ? `<span class="dose">${esc(shownDose)}</span>` : '',
+          Core.isZeroDose(shownDose) ? `<span class="pill off">no dose this day</span>` : '',
           tag ? `<span class="pill">${esc(tag)} dose</span>` : '',
           changed ? `<span class="dose-note">schedule for this day now says ${esc(dose || 'no dose')}</span>` : '',
         ].filter(Boolean).join(' ');
@@ -262,7 +275,7 @@
           // That way a tap always does what you meant: mark taken if it looked untaken, and the reverse.
           // The dose saved is the one that was on screen.
           const nowTaken = !shownTakenAt;
-          setTaken(key, slot.id, m.id, nowTaken, stampFor(key, slot), dose);
+          setTaken(sKey, slot.id, m.id, nowTaken, stampFor(sKey, slot), dose);
           if (nowTaken && navigator.vibrate) navigator.vibrate(10);
           render({ keepScroll: true });
         };
@@ -272,8 +285,8 @@
       if (taken < total) {
         const foot = el(`<div class="card-foot"><button class="btn primary">Take all ${slot.title.toLowerCase()} meds</button></div>`);
         foot.firstElementChild.onclick = () => {
-          const when = stampFor(key, slot);
-          due.forEach(({ med: m, dose }) => { if (!isTaken(key, slot.id, m.id)) setTaken(key, slot.id, m.id, true, when, dose); });
+          const when = stampFor(sKey, slot);
+          due.forEach(({ med: m, dose }) => { if (!isTaken(sKey, slot.id, m.id)) setTaken(sKey, slot.id, m.id, true, when, dose); });
           toast(`${slot.title} meds logged`);
           render({ keepScroll: true });
         };
@@ -326,8 +339,189 @@
     screen.appendChild(card);
   }
 
+  // ---------- Coumadin / INR ----------
+  // A med marked "Dose set by INR checks" gets a card at the top of Today: the dose for today
+  // (or tonight), whether it's taken, the next INR check, and a button to enter the clinic's new
+  // weekly schedule after each check. Each schedule is a normal schedule version, so the history
+  // is the med's own schedule history.
+  const dayLabel = (k) => (k ? fromDayKey(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
+  const daysBetween = (a, b) => Math.round((fromDayKey(b) - fromDayKey(a)) / 86400000);
+  let inrHistoryOpen = false;
+
+  // The slot an INR med is taken in now, the day that slot belongs to, and its dose that day.
+  function inrToday(m) {
+    const now = new Date();
+    const slotId = Core.inrSlot(Core.scheduleOn(m, Core.slotDayKey('bedtime', now))) || Core.inrSlot(Core.scheduleOn(m, todayKey()));
+    if (!slotId) return { slotId: null };
+    const dKey = Core.slotDayKey(slotId, now);
+    const version = Core.scheduleOn(m, dKey);
+    if (!version || version.prn || version.doses[slotId] == null) return { slotId: null };
+    return { slotId, dKey, version, dose: Core.doseOn(version, dKey, slotId) };
+  }
+
+  function inrCheckLine() {
+    const next = state.settings.inrNextCheck || '';
+    if (!next) return { text: 'Not set', alert: '' };
+    const n = daysBetween(todayKey(), next);
+    if (n < 0) return { text: dayLabel(next), alert: `The INR check on ${dayLabel(next)} has passed. Enter the new schedule from the clinic, and the next check date.` };
+    if (n === 0) return { text: `${dayLabel(next)} · today`, alert: 'INR check today.' };
+    if (n === 1) return { text: `${dayLabel(next)} · tomorrow`, alert: 'INR check tomorrow.' };
+    return { text: `${dayLabel(next)} · in ${n} days`, alert: '' };
+  }
+
+  function setInrNextCheck(value) {
+    if ((state.settings.inrNextCheck || '') === value) return;
+    state.settings = { ...state.settings, inrNextCheck: value, updatedAt: stamp(state.settings.updatedAt) };
+    save();
+  }
+
+  function renderInrCards() {
+    for (const m of Core.inrMeds(state)) {
+      const t = inrToday(m);
+      const slot = t.slotId ? slotById(t.slotId) : null;
+      const takenIso = t.slotId ? takenAt(t.dKey, t.slotId, m.id) : null;
+      const lastNight = t.slotId && t.dKey !== todayKey();
+      const whenText = !slot ? '' : takenIso ? `Taken ${shortTime(takenIso)} ✓`
+        : `${lastNight ? 'last night' : Core.SLOT_WHEN[t.slotId]}${({ morning: ', with breakfast', afternoon: '', evening: ', with dinner', bedtime: ', at bedtime' })[slot.id] || ''}`;
+      const upcoming = (m.schedule || []).find((v) => v.from > (t.dKey || todayKey()));
+      const check = inrCheckLine();
+      const zero = Core.isZeroDose(t.dose);
+      const card = el(`
+        <section class="card inr-card">
+          <div class="card-head"><h2>🩸 ${esc(m.name)} <span class="sub">${t.slotId ? esc(Core.WEEKDAY_NAMES[Core.weekdayOf(t.dKey)]) + (lastNight ? ', last night' : '') : 'no weekly schedule yet'}</span></h2></div>
+          ${t.slotId ? `<div class="inr-today"><span class="inr-dose">${esc(zero ? 'No dose' : t.dose || '?')}</span><span class="inr-when ${takenIso ? 'done' : ''}">${esc(whenText)}</span></div>`
+            : `<div class="note">Enter the schedule from your last INR check to see today's dose here.</div>`}
+          ${upcoming ? `<div class="note">New schedule from ${esc(dayLabel(upcoming.from))}: ${esc(Core.scheduleSummary(upcoming))}</div>` : ''}
+          ${check.alert ? `<div class="inr-alert">${esc(check.alert)}</div>` : ''}
+          <div class="inr-line"><span>Next INR check<small>${esc(check.text)}</small></span><input type="date" aria-label="Next INR check" value="${esc(state.settings.inrNextCheck || '')}"></div>
+          <div class="inr-hist" ${inrHistoryOpen ? '' : 'hidden'}></div>
+          <div class="card-foot">
+            <button class="btn">${inrHistoryOpen ? 'Hide history' : 'History'}</button>
+            <button class="btn primary">Enter new schedule</button>
+          </div>
+        </section>`);
+      card.querySelector('.inr-line input').onchange = (e) => { setInrNextCheck(e.target.value || ''); toast(e.target.value ? 'Next INR check saved' : 'Next INR check cleared'); render({ keepScroll: true }); };
+      const [histBtn, newBtn] = card.querySelectorAll('.card-foot button');
+      histBtn.onclick = () => { inrHistoryOpen = !inrHistoryOpen; render({ keepScroll: true }); };
+      newBtn.onclick = () => openInrForm(m);
+      if (inrHistoryOpen) card.querySelector('.inr-hist').innerHTML = inrHistoryHtml(m);
+      screen.appendChild(card);
+    }
+  }
+
+  // Past schedules, newest first, with start dates and what changed from the one before.
+  function inrHistoryHtml(m) {
+    const today = todayKey();
+    const list = Core.inrHistory(m);
+    return list.map((h, idx) => {
+      const prev = list[idx + 1];
+      const current = h.from <= today && (!h.until || h.until >= today);
+      const range = h.from ? `From ${dayLabel(h.from)}` : 'From the start';
+      const status = h.from > today ? ' (upcoming)' : current ? ' (current)' : h.until ? ` to ${dayLabel(h.until)}` : '';
+      const week = h.doses.map((d, i) => `${Core.WEEKDAYS[i]} ${d ? d.replace(/\s*mg$/i, '') : '–'}`).join(' · ');
+      // A few days changed: name them. Most of the week: the weekly totals say it better.
+      const dayChanges = h.changes.filter((c) => c.day != null), moved = h.changes.find((c) => c.day == null);
+      const parts = dayChanges.length > 3 && prev && prev.weeklyMg != null && h.weeklyMg != null
+        ? [`${dayChanges.length} days, ${prev.weeklyMg} → ${h.weeklyMg} mg/week`]
+        : dayChanges.map((c) => `${Core.WEEKDAYS[c.day]} ${c.from} → ${c.to}`);
+      if (moved) parts.unshift(`moved from ${moved.from} to ${moved.to}`);
+      const changes = parts.join(', ');
+      return `<div class="h"><strong>${esc(range + status)}</strong>${h.weeklyMg != null ? ` · ${esc(String(h.weeklyMg))} mg/week` : ''}
+        <div>${esc(week)}${h.doses.every((d) => !d || /mg$/i.test(d)) ? ' mg' : ''}${h.slot ? ` · ${esc(Core.SLOT_NAMES[h.slot])}` : ''}</div>
+        ${changes ? `<div class="chg">Changed: ${esc(changes)}</div>` : h.first ? '' : '<div>No dose change</div>'}</div>`;
+    }).join('') || '<div class="h">No schedules yet.</div>';
+  }
+
+  // A warfarin or Coumadin med that isn't marked yet: offer to set it up, once per med list.
+  function renderInrNudge() {
+    if (Core.inrMeds(state).length) return;
+    const m = activeMeds().find((x) => /warfarin|coumadin|jantoven/i.test(x.name));
+    if (!m) return;
+    const card = el(`
+      <section class="card">
+        <div class="settings-row"><div class="l">Set up ${esc(m.name)} for INR checks? <small>Today's dose up top, a weekly schedule you enter after each check (with history), and a reminder the day before the next check.</small></div>
+          <button class="btn primary">Set up</button></div>
+      </section>`);
+    card.querySelector('button').onclick = () => {
+      const i = state.meds.findIndex((x) => x.id === m.id);
+      state.meds[i] = { ...state.meds[i], inr: true, updatedAt: stamp(state.meds[i].updatedAt) };
+      save(); render();
+      openInrForm(state.meds[i]);
+    };
+    screen.appendChild(card);
+  }
+
+  const inrDialog = $('#inr-dialog');
+  const inrForm = $('#inr-form');
+  let inrTarget = null;
+
+  function inrReadWeek() {
+    return [...inrForm.querySelectorAll('[data-day]')].map((i) => Core.parseMg(i.value));
+  }
+  function inrUpdateTotal() {
+    const mgs = inrReadWeek();
+    $('#inr-total').textContent = mgs.every(Number.isFinite) ? `Weekly total: ${Number(mgs.reduce((a, b) => a + b, 0).toFixed(2))} mg` : '';
+  }
+
+  function openInrForm(m) {
+    inrForm.reset();
+    inrTarget = m.id;
+    const today = todayKey();
+    const t = inrToday(m);
+    const current = Core.scheduleOn(m, today) || (m.schedule || [])[0];
+    const slotId = t.slotId || Core.inrSlot(current) || (current && Core.SLOT_IDS.find((x) => current.doses && current.doses[x] != null)) || 'evening';
+    const week = Core.weekDoses(current, slotId);
+    $('#inr-title').textContent = `New ${m.name} schedule`;
+    $('#inr-sub').textContent = current ? `Now: ${Core.scheduleSummary(current)}` : '';
+    const box = $('#inr-week');
+    box.innerHTML = '';
+    week.forEach((d, i) => {
+      const n = Core.parseMg(d);
+      box.appendChild(el(`<span class="d">${Core.WEEKDAY_NAMES[i]}</span>`));
+      box.appendChild(el(`<input type="text" inputmode="decimal" autocomplete="off" data-day="${i}" aria-label="${Core.WEEKDAY_NAMES[i]} dose in mg" value="${esc(Number.isFinite(n) ? String(n) : d)}">`));
+      box.appendChild(el(`<span class="u">mg</span>`));
+    });
+    const sel = inrForm.elements.slot;
+    sel.innerHTML = SLOTS.map((x) => `<option value="${x.id}" ${x.id === slotId ? 'selected' : ''}>${x.title}, ${x.meal}</option>`).join('');
+    inrForm.elements.from.value = today;
+    inrForm.elements.nextCheck.value = state.settings.inrNextCheck || '';
+    inrUpdateTotal();
+    inrDialog.showModal();
+  }
+  inrForm.addEventListener('input', (e) => { if (e.target.dataset.day != null) inrUpdateTotal(); });
+  $('#inr-cancel').onclick = () => inrDialog.close();
+
+  inrForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const i = state.meds.findIndex((x) => x.id === inrTarget && !x.deleted);
+    if (i < 0) { inrDialog.close(); render(); toast('That med was deleted on another device'); return; }
+    const m = state.meds[i];
+    const f = inrForm.elements;
+    const mgs = inrReadWeek();
+    const bad = mgs.map((n, d) => (Number.isFinite(n) ? null : Core.WEEKDAY_NAMES[d])).filter(Boolean);
+    if (bad.length) { toast(`Enter a dose in mg for ${bad.join(', ')} (0 for no dose).`); return; }
+    const high = mgs.map((n, d) => (n > 20 ? `${Core.WEEKDAY_NAMES[d]} ${n} mg` : null)).filter(Boolean);
+    if (high.length && !confirm(`${high.join(', ')} is unusually high. Is that what the clinic said?`)) return;
+    const from = f.from.value;
+    if (!from) { toast('Pick the day the new schedule starts.'); return; }
+    const today = todayKey();
+    const next = Core.editSchedule(m, from, Core.inrWeekFields(f.slot.value, mgs), today);
+    if (next !== m) {
+      const total = Number(mgs.reduce((a, b) => a + b, 0).toFixed(2));
+      const lines = mgs.map((n, d) => `${Core.WEEKDAY_NAMES[d]}: ${n} mg`).join('\n');
+      const when = from === today ? 'starting today' : from < today
+        ? `starting ${dayLabel(from)}, a past day (doses already logged keep what they recorded)`
+        : `starting ${dayLabel(from)}`;
+      if (!confirm(`${m.name}, ${slotById(f.slot.value).title.toLowerCase()}, ${when}:\n\n${lines}\n\nWeekly total ${total} mg. Save?`)) return;
+      state.meds[i] = { ...next, inr: true };
+    }
+    setInrNextCheck(f.nextCheck.value || '');
+    save(); inrDialog.close(); render();
+    toast(next !== m ? 'New schedule saved' : 'Same schedule as before. Check date saved.');
+  });
+
   // ---------- Meds ----------
-  // Grouped the way Today is: Morning, Afternoon, Evening, then As needed, then Paused.
+  // Grouped the way Today is: Breakfast, Lunch, Dinner, Bedtime, then As needed, then Paused.
   // A med taken at two times of day appears under each, with that time's dose.
   function renderMeds() {
     titleEl.textContent = 'Meds';
@@ -345,7 +539,7 @@
     const today = todayKey();
     const groups = [];
     for (const slot of SLOTS) {
-      const list = medsFor(slot, today).map(({ med, version }) => ({ med, meta: slotLine(med, version, slot, today) }));
+      const list = medsFor(slot, today).map(({ med, version }) => ({ med, meta: slotLine(med, version, slot, today) + (med.inr ? ' · set by INR checks' : '') }));
       groups.push({ title: `${slot.icon} ${slot.title}`, sub: slot.meal, list });
     }
     groups.push({ title: '💊 As needed', sub: 'log when you take one', list: Core.prnMeds(state, today).map((med) => ({ med, meta: Core.scheduleSummary(Core.scheduleOn(med, today)) })) });
@@ -384,7 +578,7 @@
       });
       screen.appendChild(card);
     }
-    screen.appendChild(el(`<div class="note">A med taken at two times of day is listed under each. Arrows change the order within a time of day, and Today follows it. Pausing a med keeps its history but hides it from Today.</div>`));
+    screen.appendChild(el(`<div class="note">To move a med to Bedtime (or any time of day), tap ✎, change When, and pick the day it starts. Earlier days keep their schedule. A med taken at two times of day is listed under each. Arrows change the order within a time of day, and Today follows it. Pausing a med keeps its history but hides it from Today.</div>`));
   }
 
   // One line for a med under a time-of-day heading: that time's dose, plus where else it's taken.
@@ -530,6 +724,7 @@
     }
     f.notes.value = med ? med.notes || '' : '';
     f.active.checked = med ? Boolean(med.active) : true;
+    f.inr.checked = Boolean(med && med.inr);
     f.from.value = today;
     $('#from-block').hidden = !med;
     $('#sched-history').innerHTML = med && med.schedule.length > 1
@@ -559,7 +754,7 @@
       return;
     }
     const split = shape.bySlot || shape.byDay;
-    const basics = { name, notes: f.notes.value.trim(), active: f.active.checked };
+    const basics = { name, notes: f.notes.value.trim(), active: f.active.checked, inr: f.inr.checked };
     const today = todayKey();
     const id = f.id.value;
     const i = id ? state.meds.findIndex((x) => x.id === id && !x.deleted) : -1;
@@ -580,7 +775,7 @@
           : `starting ${friendlyDay(fromDayKey(from))}`;
         if (!confirm(`${name}: ${Core.scheduleSummary(Core.scheduleOn(next, from))}, ${when}.\n\nSave this schedule?`)) return;
       }
-      if (basics.name !== m.name || basics.notes !== (m.notes || '') || basics.active !== Boolean(m.active)) {
+      if (basics.name !== m.name || basics.notes !== (m.notes || '') || basics.active !== Boolean(m.active) || basics.inr !== Boolean(m.inr)) {
         next = { ...next, ...basics, updatedAt: stamp(next.updatedAt) };
       }
       if (next === m) { dialog.close(); toast('No changes'); return; }
@@ -588,6 +783,7 @@
     } else {
       const order = liveMeds().reduce((max, x) => Math.max(max, x.order + 1), 0);
       const med = Core.newMed(uid(), { ...basics, ...fields }, order, today);
+      if (basics.inr) med.inr = true;
       // A split dose is easy to mistype, so read it back before saving.
       if (split && !confirm(`${name}: ${Core.scheduleSummary(med.schedule[0])}.\n\nSave this schedule?`)) return;
       state.meds.push(med);
@@ -743,7 +939,7 @@
     for (const slot of SLOTS) {
       const row = el(`
         <div class="settings-row">
-          <div class="l">${slot.icon} ${slot.title} <small>${slot.meal}. Used for "due" status and calendar reminders.</small></div>
+          <div class="l">${slot.icon} ${slot.title} <small>Used for "due" status and calendar reminders.</small></div>
           <input type="time" value="${esc(state.settings[slot.settingKey] || slot.defaultTime)}">
         </div>`);
       row.querySelector('input').onchange = (e) => {
@@ -753,7 +949,8 @@
       };
       times.appendChild(row);
     }
-    times.appendChild(el(`<div class="note">Push reminder times are not set here. They live in the repo, in <code>.github/workflows/push-reminders.yml</code>. If you change a time above, change it there too.</div>`));
+    times.appendChild(el(`<div class="note">Bedtime works best before midnight. From midnight to 4 AM, Today still shows last night's bedtime meds, so a late dose counts for the right night.<br>
+      Push reminder times are not set here. They live in the repo, in <code>.github/workflows/push-reminders.yml</code> (bedtime is <code>BEDTIME_TIME</code>, 11:30 PM). If you change a time above, change it there too.</div>`));
     screen.appendChild(sectionTitle('Reminder times', true));
     screen.appendChild(times);
 
@@ -766,7 +963,7 @@
     screen.appendChild(pushCard());
     const rem = el(`
       <div class="card">
-        <div class="settings-row"><div class="l">Calendar reminders <small>A daily alert for each time of day you use, at the times above. Each one opens this app. Works even if push doesn't.</small></div>
+        <div class="settings-row"><div class="l">Calendar reminders <small>A daily alert for each time of day you use, at the times above, plus your next INR check (alert the day before). Each one opens this app. Works even if push doesn't.</small></div>
           <button class="btn">Get file</button></div>
         <div class="note">
           On iPhone: tap Get file, open it from Files or the download bar, then <strong>Add All</strong>. Do this from Safari rather than the home-screen app.
@@ -1173,7 +1370,7 @@
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     const card = el(`
       <div class="card">
-        <div class="settings-row"><div class="l">Push reminders <small>A notification at each reminder time (breakfast, afternoon, dinner), sent by GitHub. Tap it to open Today.</small></div>
+        <div class="settings-row"><div class="l">Push reminders <small>A notification at each reminder time (breakfast, lunch, dinner, bedtime), sent by GitHub. Tap it to open Today.</small></div>
           <button class="btn primary" ${supported ? '' : 'disabled'}>Enable</button></div>
         <div class="push-out" hidden>
           <div class="note">Copy this and paste it into the repo secret <code>PUSH_SUBSCRIPTION</code> (GitHub → medication-tracker → Settings → Secrets and variables → Actions).
@@ -1305,7 +1502,7 @@
         `DTSTART;TZID=${tz}:${dt(slotTime(s, today))}`,
         'DURATION:PT15M',
         'RRULE:FREQ=DAILY',
-        `SUMMARY:${escText(`${s.title} meds ${s.meal}`)}`,
+        `SUMMARY:${escText(`${s.title} meds`)}`,
         `DESCRIPTION:${escText(list + '\nLog them: ' + appUrl)}`,
         `URL:${appUrl}`,
         'BEGIN:VALARM',
@@ -1316,6 +1513,28 @@
         'END:VEVENT',
       ].join('\r\n');
     });
+
+    // The next INR check: an all-day event with an alert at 9 AM the day before.
+    const check = state.settings.inrNextCheck;
+    if (check && check >= todayKey()) {
+      const compact = (k) => k.replace(/-/g, '');
+      events.push([
+        'BEGIN:VEVENT',
+        `UID:meds-inr-check-${check}@srichards`,
+        `DTSTAMP:${dtstamp}`,
+        `DTSTART;VALUE=DATE:${compact(check)}`,
+        `DTEND;VALUE=DATE:${compact(Core.addDayKey(check, 1))}`,
+        'SUMMARY:INR check',
+        `DESCRIPTION:${escText('After the check, enter the new weekly schedule in Meds: ' + appUrl)}`,
+        `URL:${appUrl}`,
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'DESCRIPTION:INR check tomorrow',
+        'TRIGGER:-PT15H',
+        'END:VALARM',
+        'END:VEVENT',
+      ].join('\r\n'));
+    }
 
     if (events.length === 0) { toast('Add some meds first'); return; }
 
@@ -1387,7 +1606,13 @@
     }
   });
   window.addEventListener('online', () => syncNow());
-  setInterval(() => { if (document.visibilityState === 'visible' && currentTab() === 'today') render({ keepScroll: true }); }, 60 * 1000);
+  // Once a minute while Today is on screen: refresh "due" status, and roll over at midnight if
+  // the app stays open (before v4.0 it only rolled over when you came back to it).
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || currentTab() !== 'today') return;
+    if (pinnedToToday && !sameDay(viewDay, new Date())) viewDay = new Date();
+    render({ keepScroll: true });
+  }, 60 * 1000);
   setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 2 * 60 * 1000);
 
   if ('serviceWorker' in navigator) {

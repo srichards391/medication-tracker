@@ -279,3 +279,27 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 
 /* v3.1: gist revision list under Sync */
 .rev-list .rev-row .l small { word-break: break-word; }
+
+/* v4.0: Coumadin / INR card and the weekly schedule dialog */
+.form select {
+  display: block; width: 100%; margin-top: 5px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px;
+}
+.inr-week { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; margin: 6px 0 4px; }
+.inr-week .d { font-size: 14px; font-weight: 600; color: var(--text); }
+.inr-week .u { font-size: 14px; color: var(--muted); }
+.form .inr-week input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 16px; min-width: 0; margin: 0; }
+.form fieldset small { display: block; font-size: 13px; color: var(--muted); }
+.inr-card .inr-today { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 2px 14px 10px; }
+.inr-card .inr-dose { font-size: 34px; font-weight: 750; letter-spacing: -0.5px; }
+.inr-card .inr-when { font-size: 15px; color: var(--muted); font-weight: 600; }
+.inr-card .inr-when.done { color: var(--good); }
+.inr-card .inr-line { padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.inr-card .inr-line input[type="date"] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 15px; }
+.inr-card .inr-alert { margin: 0 14px 10px; padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: 14px; line-height: 1.4; }
+.inr-card .inr-hist { padding: 4px 14px 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); line-height: 1.5; }
+.inr-card .inr-hist .h { padding: 8px 0; border-top: 1px solid var(--line); }
+.inr-card .inr-hist .h:first-child { border-top: 0; }
+.inr-card .inr-hist strong { color: var(--text); }
+.inr-card .inr-hist .chg { color: var(--accent); font-weight: 600; }
+.inr-card .inr-line small { display: block; color: var(--muted); font-size: 13px; }

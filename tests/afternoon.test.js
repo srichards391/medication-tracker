@@ -33,25 +33,25 @@ test('an afternoon-only med is due in the afternoon and nowhere else', () => {
 
 test('the afternoon reminder reads naturally and skips what is logged', () => {
   const s = state([lithium(), twice()]);
-  assert.equal(reminderBody(s, 'afternoon', TODAY), 'This afternoon: Afternoon-only 300 mg. Tap to log.');
+  assert.equal(reminderBody(s, 'afternoon', TODAY), 'With lunch: Afternoon-only 300 mg. Tap to log.');
   assert.equal(reminderBody(s, 'morning', TODAY), 'With breakfast: Twice-daily 500 mg. Tap to log.');
   s.logs[logKey(TODAY, 'afternoon', 'lith')] = taken('2026-09-29T18:05:00.000Z', '300 mg');
-  assert.equal(reminderBody(s, 'afternoon', TODAY), 'All afternoon meds already logged.');
-  assert.equal(reminderBody(state([twice()]), 'afternoon', TODAY), 'No afternoon meds scheduled today.');
+  assert.equal(reminderBody(s, 'afternoon', TODAY), 'All lunch meds already logged.');
+  assert.equal(reminderBody(state([twice()]), 'afternoon', TODAY), 'No lunch meds scheduled today.');
 });
 
 test('summaries name the afternoon', () => {
-  assert.equal(scheduleSummary(scheduleOn(lithium(), TODAY)), '300 mg · Afternoon');
+  assert.equal(scheduleSummary(scheduleOn(lithium(), TODAY)), '300 mg · Lunch');
   assert.equal(scheduleSummary(scheduleOn(twice(), TODAY)), '500 mg · Breakfast + Dinner');
   const split = newMed('sp', { name: 'Split', doses: { morning: '10 mg', afternoon: '20 mg', evening: null } }, 4, TODAY, ENTERED);
-  assert.equal(dosesText(scheduleOn(split, TODAY)), '10 mg breakfast · 20 mg afternoon');
+  assert.equal(dosesText(scheduleOn(split, TODAY)), '10 mg breakfast · 20 mg lunch');
   const three = newMed('th', { name: 'Three', doses: { morning: '1 mg', afternoon: '1 mg', evening: '1 mg' } }, 5, TODAY, ENTERED);
-  assert.equal(scheduleSummary(scheduleOn(three, TODAY)), '1 mg · Breakfast + Afternoon + Dinner');
+  assert.equal(scheduleSummary(scheduleOn(three, TODAY)), '1 mg · Breakfast + Lunch + Dinner');
 });
 
 test('the afternoon reminder time has a default and old settings pick it up', () => {
   const s = migrate({ meds: [], logs: {}, settings: { breakfast: '07:30', dinner: '19:00', updatedAt: '2026-09-01T00:00:00.000Z' } });
-  assert.equal(s.settings.afternoon, '14:00');
+  assert.equal(s.settings.afternoon, '12:00'); // Lunch since v4.0
   assert.equal(s.settings.breakfast, '07:30');
 });
 
@@ -59,7 +59,9 @@ test('v2.0-style input (meal flags, one dose) still works and never lands in the
   const s = state([legacyInput()]);
   assert.deepEqual(slotMeds(s, 'morning', TODAY).map((x) => x.dose), ['10 mg']);
   assert.deepEqual(slotMeds(s, 'afternoon', TODAY), []);
-  assert.deepEqual(Object.keys(s.meds[0].schedule[0].doses).sort(), ['afternoon', 'evening', 'morning']);
+  // v4.0 added bedtime: every version carries the slot, empty for old data.
+  assert.deepEqual(Object.keys(s.meds[0].schedule[0].doses).sort(), ['afternoon', 'bedtime', 'evening', 'morning']);
+  assert.equal(s.meds[0].schedule[0].doses.bedtime, null);
 });
 
 // ---------- as-needed daily limit ----------

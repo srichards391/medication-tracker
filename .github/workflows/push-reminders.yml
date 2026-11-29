@@ -1,15 +1,18 @@
 name: Push reminders
 
-# Sends the morning, afternoon and evening push notifications to Meds.
+# Sends the breakfast, lunch, dinner and bedtime push notifications to Meds.
+# (Inside the code these slots are morning, afternoon, evening and bedtime.)
 #
-# Times: MORNING_TIME, AFTERNOON_TIME and EVENING_TIME below are New York time. Cron is UTC, and New York is
+# Times: MORNING_TIME, AFTERNOON_TIME, EVENING_TIME and BEDTIME_TIME below are New York time. Cron is UTC, and New York is
 # UTC-4 in summer and UTC-5 in winter, so each reminder has two cron lines an hour apart.
 # scripts/send-push.mjs sends from whichever run lands near the target and skips the other.
 # The lines fire 5 minutes early because GitHub usually starts scheduled runs a bit late.
 #
 # To change a time, change BOTH the env value and its two cron lines:
 #   cron hour = target hour + 4 (summer line) and + 5 (winter line), minute = target minute - 5.
-#   08:00 -> '55 11' and '55 12'.   14:00 -> '55 17' and '55 18'.   18:00 -> '55 21' and '55 22'.
+#   08:00 -> '55 11' and '55 12'.   12:00 -> '55 15' and '55 16'.   18:00 -> '55 21' and '55 22'.
+#   Bedtime crosses midnight in UTC: 23:30 -> '25 3' and '25 4' (that's the next UTC day, which is fine:
+#   cron repeats daily, and send-push.mjs tells the phone which night the reminder is for).
 #
 # Scheduled runs only happen on the repo's default branch, and GitHub pauses them after
 # 60 days with no commits to the repo. If reminders stop, check the Actions tab.
@@ -18,17 +21,19 @@ on:
   schedule:
     - cron: '55 11 * * *'   # morning, summer (EDT)
     - cron: '55 12 * * *'   # morning, winter (EST)
-    - cron: '55 17 * * *'   # afternoon, summer (EDT)
-    - cron: '55 18 * * *'   # afternoon, winter (EST)
+    - cron: '55 15 * * *'   # lunch (afternoon), summer (EDT)
+    - cron: '55 16 * * *'   # lunch (afternoon), winter (EST)
     - cron: '55 21 * * *'   # evening, summer (EDT)
     - cron: '55 22 * * *'   # evening, winter (EST)
+    - cron: '25 3 * * *'    # bedtime, summer (EDT)
+    - cron: '25 4 * * *'    # bedtime, winter (EST)
   workflow_dispatch:
     inputs:
       slot:
         description: 'Send this reminder right now (test)'
         required: true
         type: choice
-        options: [morning, afternoon, evening]
+        options: [morning, afternoon, evening, bedtime]
 
 permissions:
   contents: read
@@ -49,8 +54,9 @@ jobs:
       - run: node scripts/send-push.mjs
         env:
           MORNING_TIME: '08:00'
-          AFTERNOON_TIME: '14:00'
+          AFTERNOON_TIME: '12:00'   # Lunch
           EVENING_TIME: '18:00'
+          BEDTIME_TIME: '23:30'
           FORCE_SLOT: ${{ inputs.slot }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}

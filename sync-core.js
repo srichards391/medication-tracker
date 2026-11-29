@@ -5,13 +5,16 @@
  * worker (for the push reminder text), and in the Node tests (tests/*.test.*).
  *
  * Data format (stored under localStorage "meds.v2"; schedules since v2.0, per-slot doses since v2.1,
- * the afternoon slot and as-needed daily limits since v3.0):
+ * the afternoon slot and as-needed daily limits since v3.0, the bedtime slot and INR-dosed meds since v4.0):
  *
  *   meds: [{ id, name, notes, active, order, createdAt, updatedAt, schedule: [version, ...],
- *            dosage, morning, evening, _mirror }]
+ *            inr, dosage, morning, evening, _mirror }]
+ *     inr: true for a med whose dose is set by INR checks (warfarin/Coumadin). Its dose is a
+ *       weekly pattern in one slot, entered after each check as a new version (see inrWeekFields).
+ *       Devices on v3.2 keep this field untouched (they copy unknown med fields).
  *     schedule: the med's dosing over time, oldest first. Each version applies from its
  *       `from` day ("YYYY-MM-DD", or "" for "from the beginning") until the next version.
- *       version = { from, prn, doses: { morning, afternoon, evening }, dose, maxPerDay, updatedAt,
+ *       version = { from, prn, doses: { morning, afternoon, evening, bedtime }, dose, maxPerDay, updatedAt,
  *                   + morning, evening, doseByDay (a copy for devices on v2.0) }
  *         doses: per slot, null (not taken then), one dose ("25 mg"), or 7 doses Sunday first.
  *           split by meal    { morning: "10 mg", afternoon: null, evening: "20 mg" }
@@ -19,6 +22,9 @@
  *           afternoon only   { morning: null, afternoon: "300 mg", evening: null }
  *         prn:  true for as-needed meds, with their usual `dose` and an optional `maxPerDay`
  *               (null = no limit). Never due, never missed, never in a reminder.
+ *         Devices on v3.2 know morning, afternoon and evening: they never show a bedtime dose,
+ *           and their copy of a version lacks it. That copy loses every same-time tie to the full
+ *           one, because the full copy's doses cover its doses (see newer()).
  *         Devices on v2.x know only morning and evening: they never show an afternoon dose as
  *           due, and a version they write back lacks the afternoon dose (and any maxPerDay), so
  *           it loses a same-time tie to the full copy, which has everything it has and more
@@ -41,7 +47,10 @@
  *     dose: the dose as it was when logged. Later schedule edits never change it.
  *       Logs written by v1.x have no dose; the schedule for that day is shown instead.
  *
- *   settings: { breakfast, afternoon, dinner, updatedAt }
+ *   settings: { breakfast, afternoon (shown as Lunch, default 12:00), dinner, bedtime, inrNextCheck, updatedAt }
+ *     bedtime: "HH:MM", default 23:30. From midnight to 4 AM, bedtime means last night (slotDayKey).
+ *     inrNextCheck: "YYYY-MM-DD" of the next INR blood test, or "". Devices on v3.2 keep both
+ *       (they copy unknown settings fields).
  *
  * Merge rule: for each med, each log key, and the settings, the copy with the newest
  * updatedAt wins. A record only one side has is always kept. A med's schedule versions are
@@ -56,12 +65,13 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '3.2'; // must match APP_VERSION in app.js (checked at startup and by tests)
+  const VERSION = '4.0'; // must match APP_VERSION in app.js (checked at startup and by tests)
   const EPOCH = '1970-01-01T00:00:00.000Z';
   const TOMBSTONE_DAYS = 90;
   const PBKDF2_ITERATIONS = 200000;
-  const DEFAULT_SETTINGS = { breakfast: '08:00', afternoon: '14:00', dinner: '18:00' };
-  const SLOT_IDS = ['morning', 'afternoon', 'evening'];
+  const DEFAULT_SETTINGS = { breakfast: '08:00', afternoon: '12:00', dinner: '18:00', bedtime: '23:30', inrNextCheck: '' };
+  const SLOT_IDS = ['morning', 'afternoon', 'evening', 'bedtime'];
+  const NIGHT_END_HOUR = 4; // until 4 AM, "bedtime" is still last night's
   const LEGACY_SLOT_IDS = ['morning', 'evening']; // the slots devices on v2.x and v1.x know
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -107,9 +117,13 @@
   //   { morning: null, afternoon: null, evening: ['2 mg', '1 mg', …] }  different by weekday
   //   { morning: '5 mg', afternoon: null, evening: '5 mg' }            neither
   const cleanDose = (s) => String(s == null ? '' : s).trim();
-  const SLOT_NAMES = { morning: 'breakfast', afternoon: 'afternoon', evening: 'dinner' };
-  // How a reminder opens: "With breakfast: …", "This afternoon: …", "With dinner: …".
-  const SLOT_PHRASES = { morning: 'With breakfast', afternoon: 'This afternoon', evening: 'With dinner' };
+  // Slots are named for meals on screen (since v4.0): Breakfast, Lunch, Dinner, Bedtime. The ids
+  // stay morning/afternoon/evening/bedtime, because they're in every saved log key and schedule.
+  const SLOT_NAMES = { morning: 'breakfast', afternoon: 'lunch', evening: 'dinner', bedtime: 'bedtime' };
+  // How a reminder opens: "With breakfast: …", "With lunch: …", "With dinner: …", "At bedtime: …".
+  const SLOT_PHRASES = { morning: 'With breakfast', afternoon: 'With lunch', evening: 'With dinner', bedtime: 'At bedtime' };
+  // When an INR-dosed med is due, in its reminder: "Warfarin 5 mg tonight".
+  const SLOT_WHEN = { morning: 'this morning', afternoon: 'at lunch', evening: 'tonight', bedtime: 'tonight' };
   const emptyDoses = () => Object.fromEntries(SLOT_IDS.map((s) => [s, null]));
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -364,6 +378,13 @@
     const ta = time(a.updatedAt), tb = time(b.updatedAt);
     if (ta !== tb) return ta > tb ? a : b;
     if (Boolean(a.derived) !== Boolean(b.derived)) return a.derived ? b : a; // stored beats worked-out
+    // Schedule versions: the copy whose doses hold everything the other's do, and more, wins.
+    // A v3.2 device drops the bedtime dose and recomputes the v2.0 fields without it, so its
+    // copy can differ in those derived fields too; the doses are what count.
+    if (a.doses && b.doses && typeof a.doses === 'object' && typeof b.doses === 'object') {
+      const ad = covers(a.doses, b.doses), bd = covers(b.doses, a.doses);
+      if (ad !== bd) return ad ? a : b;
+    }
     const ab = covers(a, b), ba = covers(b, a);
     if (ab !== ba) return ab ? a : b; // same time, one just has more detail: keep the detail
     return stableStringify(a) >= stableStringify(b) ? a : b;
@@ -475,13 +496,119 @@
     return { count, max, atMax: Boolean(max) && count >= max };
   }
 
+  // ---------- bedtime and late nights ----------
+  // Which day a slot belongs to at a given moment. Bedtime is the one slot near midnight: from
+  // midnight until 4 AM it still means last night, so a bedtime dose logged at 12:20 AM counts
+  // for the night it belongs to, and the reminder never shows tomorrow's Coumadin dose.
+  function slotDayKey(slotId, date) {
+    if (slotId === 'bedtime' && date.getHours() < NIGHT_END_HOUR) {
+      const d = new Date(date); d.setDate(d.getDate() - 1);
+      return dayKeyOf(d);
+    }
+    return dayKeyOf(date);
+  }
+  function addDayKey(dayKey, n) {
+    const [y, m, d] = dayKey.split('-').map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+  }
+
+  // ---------- INR-dosed meds (warfarin / Coumadin) ----------
+  // The dose comes from the anticoagulation clinic after each INR check: a dose in mg for each
+  // weekday, starting on a given day. Each entry is a normal schedule version (one slot, seven
+  // doses), so every earlier schedule stays in the med's history and every logged dose keeps
+  // what it recorded.
+  const isMg = (s) => /^\d+(\.\d+)?\s*mg$/i.test(String(s || '').trim());
+  // "7.5" or "7.5 mg" -> 7.5. Anything else -> NaN.
+  function parseMg(s) {
+    const m = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(mg)?\s*$/i.exec(String(s == null ? '' : s));
+    return m ? Number(m[1]) : NaN;
+  }
+  // 7.5 -> "7.5 mg", 5 -> "5 mg", 1.25 -> "1.25 mg".
+  const mgText = (n) => `${Number(Number(n).toFixed(2))} mg`;
+  const isZeroDose = (s) => isMg(s) && parseMg(s) === 0;
+
+  const inrMeds = (state) => liveMeds(state).filter((m) => m.active && m.inr);
+
+  // The one slot an INR med is taken in on a version, or null (none, or more than one).
+  function inrSlot(version) {
+    if (!version || version.prn) return null;
+    const slots = SLOT_IDS.filter((s) => version.doses[s] != null);
+    return slots.length === 1 ? slots[0] : null;
+  }
+
+  // The seven doses (Sunday first) a version gives in a slot.
+  function weekDoses(version, slotId) {
+    const spec = version && !version.prn ? version.doses[slotId] : null;
+    if (spec == null) return Array(7).fill('');
+    return Array.isArray(spec) ? spec.slice() : Array(7).fill(spec);
+  }
+
+  // Total mg in a week, or null if any day isn't written in mg. Clinics often talk in weekly totals.
+  function weeklyMg(doses) {
+    if (!doses.every(isMg)) return null;
+    return Number(doses.reduce((a, d) => a + parseMg(d), 0).toFixed(2));
+  }
+
+  // The fields editSchedule needs for a new weekly schedule in `slotId`. `mgs`: 7 numbers,
+  // Sunday first. Other slots are left off: an INR med is taken once a day.
+  function inrWeekFields(slotId, mgs) {
+    if (!SLOT_IDS.includes(slotId)) throw new Error(`inrWeekFields: unknown slot ${slotId}`);
+    if (!Array.isArray(mgs) || mgs.length !== 7 || mgs.some((n) => !Number.isFinite(n) || n < 0)) throw new Error('inrWeekFields: need 7 doses of 0 mg or more');
+    const doses = emptyDoses();
+    const week = mgs.map(mgText);
+    doses[slotId] = week.every((d) => d === week[0]) ? week[0] : week;
+    return { prn: false, doses };
+  }
+
+  // The med's schedules, newest first, each with when it ran, its week, the weekly total, and
+  // what changed from the one before ("Thu 7.5 mg -> 5 mg").
+  function inrHistory(med) {
+    const versions = (med.schedule || []).filter((v) => !v.prn);
+    const out = versions.map((v, i) => {
+      const slot = inrSlot(v) || SLOT_IDS.find((s) => v.doses[s] != null) || null;
+      const doses = slot ? weekDoses(v, slot) : Array(7).fill('');
+      const next = versions[i + 1];
+      return { from: v.from, until: next ? addDayKey(next.from, -1) : null, slot, doses, weeklyMg: weeklyMg(doses), changes: [], first: i === 0 };
+    });
+    for (let i = 1; i < out.length; i++) {
+      const prev = out[i - 1], cur = out[i];
+      if (prev.slot !== cur.slot && prev.slot && cur.slot) cur.changes.push({ day: null, from: SLOT_NAMES[prev.slot], to: SLOT_NAMES[cur.slot] });
+      cur.doses.forEach((d, w) => { if (d !== prev.doses[w]) cur.changes.push({ day: w, from: prev.doses[w] || 'none', to: d || 'none' }); });
+    }
+    return out.reverse();
+  }
+
+  // "INR check today." / "INR check tomorrow." / "" for a reminder sent on `dayKey`.
+  function inrCheckNote(settings, dayKey) {
+    const next = settings && settings.inrNextCheck;
+    if (!next || !/^\d{4}-\d{2}-\d{2}$/.test(next)) return '';
+    if (next === dayKey) return 'INR check today.';
+    if (next === addDayKey(dayKey, 1)) return 'INR check tomorrow.';
+    return '';
+  }
+
   // Push notification body, built on the device from its own data when the reminder arrives.
+  // An INR-dosed med leads, with its dose for that day: "Warfarin 5 mg tonight. Also with
+  // dinner: Lisinopril 10 mg. Tap to log." The day before an INR check, the reminder says so.
   function reminderBody(state, slotId, dayKey) {
+    const note = inrCheckNote(state.settings, dayKey);
+    const end = (s) => (note ? `${s} ${note}` : s);
     const due = slotMeds(state, slotId, dayKey);
-    if (due.length === 0) return `No ${slotId} meds scheduled today.`;
+    const word = SLOT_NAMES[slotId] || slotId;
+    if (due.length === 0) return end(`No ${word} meds scheduled today.`);
     const left = due.filter((x) => !(state.logs[logKey(dayKey, slotId, x.med.id)] || {}).takenAt);
-    if (left.length === 0) return `All ${slotId} meds already logged.`;
-    return `${SLOT_PHRASES[slotId] || 'Now'}: ` + left.map((x) => x.med.name + (x.dose ? ` ${x.dose}` : '')).join(', ') + '. Tap to log.';
+    if (left.length === 0) return end(`All ${word} meds already logged.`);
+    const named = (x) => x.med.name + (x.dose ? ` ${x.dose}` : '');
+    const inr = left.filter((x) => x.med.inr), rest = left.filter((x) => !x.med.inr);
+    const when = SLOT_WHEN[slotId] || 'now';
+    const lead = inr.map((x) => (isZeroDose(x.dose) ? `${x.med.name}: no dose ${when} (0 mg)` : `${named(x)} ${when}`)).join('. ');
+    const phrase = SLOT_PHRASES[slotId] || 'Now';
+    let body;
+    if (!inr.length) body = `${phrase}: ${rest.map(named).join(', ')}.`;
+    else if (!rest.length) body = `${lead}.`;
+    else body = `${lead}. Also ${phrase.charAt(0).toLowerCase() + phrase.slice(1)}: ${rest.map(named).join(', ')}.`;
+    return end(`${body} Tap to log.`);
   }
 
   // ---------- encryption ----------
@@ -544,6 +671,8 @@
     scheduleSummary, scheduleText, editSchedule, newMed, withLegacyFields,
     migrate, merge, purge, canonical, reconcile,
     logKey, prnKey, parseKey, slotMeds, prnMeds, prnLogs, prnStatus, loggedDose, reminderBody,
+    NIGHT_END_HOUR, SLOT_WHEN, slotDayKey, addDayKey, parseMg, mgText, isZeroDose, inrMeds, inrSlot, weekDoses, weeklyMg,
+    inrWeekFields, inrHistory, inrCheckNote,
     encrypt, decrypt, DecryptError,
   };
 });

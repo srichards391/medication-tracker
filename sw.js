@@ -4,15 +4,15 @@
 // Updates: bump CACHE_VERSION (and the ?v= below, and APP_VERSION in app.js) whenever app
 // files change. The browser notices this file changed, installs the new worker, and it takes
 // over at once (skipWaiting + claim); app.js then reloads the page onto the new code.
-const CACHE_VERSION = 'meds-v3.2.0';
+const CACHE_VERSION = 'meds-v4.0.0';
 const DATA_CACHE = 'meds-data'; // the app's copy of your meds for reminder text; survives updates
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=3.2',
-  './config.js?v=3.2',
-  './sync-core.js?v=3.2',
-  './app.js?v=3.2',
+  './styles.css?v=4.0',
+  './config.js?v=4.0',
+  './sync-core.js?v=4.0',
+  './app.js?v=4.0',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -20,7 +20,7 @@ const SHELL = [
 ];
 
 // Same dose logic as the app, for "Warfarin 8 mg" in the reminder.
-importScripts('./sync-core.js?v=3.2');
+importScripts('./sync-core.js?v=4.0');
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -59,17 +59,20 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ---------- push reminders ----------
-// Sent by scripts/send-push.mjs as JSON: { slot, title, body, url }. The body from GitHub is
+// Sent by scripts/send-push.mjs as JSON: { slot, day, title, body, url }. The body from GitHub is
 // generic (GitHub can't see your meds), so it's replaced here with the meds and doses this
 // device has for that slot today. As-needed meds are never included.
 // Always show a notification: iOS turns push off for apps that receive one silently.
-async function reminderBody(slot, fallback) {
+// `day` is the date the reminder is for (a late bedtime reminder after midnight is still for the
+// night before). Without it (an older sender), work it out the same way the app does.
+async function reminderBody(slot, day, fallback) {
   try {
     if (!slot || !self.MedsSyncCore) return fallback;
     const hit = await (await caches.open(DATA_CACHE)).match('./meds-data.json');
     if (!hit) return fallback;
     const Core = self.MedsSyncCore;
-    return Core.reminderBody(Core.migrate(await hit.json()), slot, Core.dayKeyOf(new Date()));
+    const dayKey = /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? day : Core.slotDayKey(slot, new Date());
+    return Core.reminderBody(Core.migrate(await hit.json()), slot, dayKey);
   } catch (e) {
     return fallback;
   }
@@ -80,7 +83,7 @@ self.addEventListener('push', (event) => {
   try { data = event.data ? event.data.json() : {}; } catch (e) { /* not JSON; use the defaults */ }
   const title = data.title || 'Meds';
   event.waitUntil((async () => {
-    const body = await reminderBody(data.slot, data.body || 'Time for your meds. Tap to log.');
+    const body = await reminderBody(data.slot, data.day, data.body || 'Time for your meds. Tap to log.');
     await self.registration.showNotification(title, {
       body,
       icon: './icons/icon-192.png',
