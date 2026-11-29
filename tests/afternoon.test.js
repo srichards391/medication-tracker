@@ -59,7 +59,9 @@ test('v2.0-style input (meal flags, one dose) still works and never lands in the
   const s = state([legacyInput()]);
   assert.deepEqual(slotMeds(s, 'morning', TODAY).map((x) => x.dose), ['10 mg']);
   assert.deepEqual(slotMeds(s, 'afternoon', TODAY), []);
-  assert.deepEqual(Object.keys(s.meds[0].schedule[0].doses).sort(), ['afternoon', 'evening', 'morning']);
+  // v4.0 added bedtime: every version carries the slot, empty for old data.
+  assert.deepEqual(Object.keys(s.meds[0].schedule[0].doses).sort(), ['afternoon', 'bedtime', 'evening', 'morning']);
+  assert.equal(s.meds[0].schedule[0].doses.bedtime, null);
 });
 
 // ---------- as-needed daily limit ----------

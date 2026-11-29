@@ -2,9 +2,11 @@
 
 A small, installable web app for one job: knowing what to take and when, and whether you already did.
 
-- **Today**: Morning, Afternoon and Evening cards. Tap a med to mark it taken (it stamps the time). Tap again to undo. "Take all" logs the whole slot. Use ‹ to fix a day you forgot to log.
-- **Meds**: grouped by time of day like Today. Add, edit, reorder, pause, delete. Scheduled at any mix of morning, afternoon and evening. Most meds have one dose; a med can instead have a different dose at each time of day, a different dose each weekday, or both. Or as needed (PRN), with an optional daily limit ("up to 2 a day") that Today enforces.
+- **Today**: Morning, Afternoon, Evening and Bedtime cards. Tap a med to mark it taken (it stamps the time). Tap again to undo. "Take all" logs the whole slot. Use ‹ to fix a day you forgot to log.
+- **Meds**: grouped by time of day like Today. Add, edit, reorder, pause, delete. Scheduled at any mix of morning, afternoon, evening and bedtime. Most meds have one dose; a med can instead have a different dose at each time of day, a different dose each weekday, or both. Or as needed (PRN), with an optional daily limit ("up to 2 a day") that Today enforces.
 - **Doses by meal, day and over time**: a med can be 200 mg at breakfast and 600 mg at dinner, or 8 mg on Thursday and Sunday and 6 mg the rest of the week, as one entry. Changing a dose starts on a day you pick; earlier days keep what applied then, and every logged dose keeps the dose it was logged at.
+- **Bedtime**: its own time of day, default 11:30 PM. From midnight to 4 AM, Today still shows last night's bedtime meds, so a late dose counts for the right night.
+- **Coumadin / INR**: mark a med "Dose set by INR checks" and Today opens with its dose for today. After each INR check, **Enter new schedule** takes the clinic's dose for each weekday and a start date; **History** shows every past schedule and what changed. A **Next INR check** date gets a reminder the day before (Today, push, and the calendar file).
 - **As needed**: log a PRN med whenever you take it, as often as needed, at the time you took it. It's never "due" and never counts as missed.
 - **History**: last 30 days, adherence percent, day streak. Tap a day to open it.
 - **Settings**: reminder times for each slot, sync between iPhone and Mac, push reminders, calendar reminders, JSON backup and restore.
@@ -22,7 +24,8 @@ No accounts to create, no server to run, no build step. Plain HTML, CSS and Java
 | `sw.js` | Service worker: offline cache, and shows push notifications with today's doses. |
 | `version.json` | The current release number. The app checks it on every open to catch updates. |
 | `scripts/send-push.mjs` | Sends the reminders. Run by GitHub Actions, not by you. |
-| `tests/` | Node tests for doses by meal and day, schedule history, PRN, the merge, encryption, and reminder timing. `tests/fixtures/` holds the v1.1 and v2.0 sync code (to test old and new devices together) and the real medication list as dose patterns. Names are neutral because this repo is public; real names can go in `tests/private/names.json`, which git ignores. |
+| `icons/` | App icons, rendered from `icons/icon.svg`. |
+| `tests/` | Node tests for doses by meal and day, schedule history, PRN, bedtime, INR schedules, the merge, encryption, and reminder timing. `tests/fixtures/` holds the sync code of earlier releases (v1.1 through v3.2, to test old and new devices together) and the real medication list as dose patterns. Names are neutral because this repo is public; real names can go in `tests/private/names.json`, which git ignores. |
 
 ## Where it runs
 
@@ -66,11 +69,11 @@ Dose and schedule changes merge one version at a time: change warfarin's dose on
 
 ### Push notifications (v1.1)
 
-GitHub Actions sends a push notification at each reminder time (morning, afternoon, evening). Tapping it opens Today.
+GitHub Actions sends a push notification at each reminder time (morning, afternoon, evening, bedtime). Tapping it opens Today.
 
-- Times live in `.github/workflows/push-reminders.yml` (`MORNING_TIME`, `AFTERNOON_TIME`, `EVENING_TIME`, New York time), **not** in the app. The app's Settings times are for "due" status and the calendar file. Keep them matching. The workflow file explains how to change the cron lines.
+- Times live in `.github/workflows/push-reminders.yml` (`MORNING_TIME`, `AFTERNOON_TIME`, `EVENING_TIME`, `BEDTIME_TIME`, New York time), **not** in the app. The app's Settings times are for "due" status and the calendar file. Keep them matching. The workflow file explains how to change the cron lines.
 - The app never sends anything itself. It subscribes, and you paste the subscription into the repo secret `PUSH_SUBSCRIPTION` (one object, or a JSON list `[ ... , ... ]` for iPhone and Mac). The private key is the repo secret `VAPID_PRIVATE_KEY`.
-- GitHub can't see your meds, so it sends a plain "Morning meds" signal. When it arrives, your device fills in the meds and doses still to take for that slot today (e.g. "With dinner: Warfarin 8 mg. Tap to log."), from its own copy of your data. As-needed meds are never included. If it can't read that copy it falls back to "With breakfast. Tap to log." Note this puts med names on the lock screen; to hide them, iPhone Settings → Notifications → Meds → Show Previews → When Unlocked.
+- GitHub can't see your meds, so it sends a plain "Morning meds" signal. When it arrives, your device fills in the meds and doses still to take for that slot today (e.g. "With dinner: Warfarin 8 mg. Tap to log."), from its own copy of your data. As-needed meds are never included. An INR-dosed med leads with its dose ("Warfarin 5 mg tonight."), and on the day before an INR check every reminder ends with "INR check tomorrow." The INR date never goes to GitHub; your device adds it. If it can't read that copy it falls back to "With breakfast. Tap to log." Note this puts med names on the lock screen; to hide them, iPhone Settings → Notifications → Meds → Show Previews → When Unlocked.
 - If a device's subscription expires, the workflow run fails with "Subscription expired…" and GitHub emails you. Re-enable push in Settings and update the secret.
 - **GitHub pauses scheduled workflows after 60 days with no commits to the repo.** If reminders stop, open the Actions tab, pick "Push reminders", and click "Enable workflow".
 - GitHub sometimes runs scheduled jobs late (the script still sends up to 45 minutes after the target) and, rarely, skips one. **Keep the calendar reminders below as a backup.** Don't make push your only reminder.
@@ -81,7 +84,7 @@ GitHub Actions sends a push notification at each reminder time (morning, afterno
 1. Settings → Reminders → **Get file** (do this in Safari, not the home-screen app).
 2. Open the downloaded `meds-reminders.ics` and tap **Add All**.
 
-You get one daily event per time of day you use, with alerts at the times in Settings. Each one links back to the app. If you change the times later, delete the old events and get a fresh file.
+You get one daily event per time of day you use, with alerts at the times in Settings, plus an all-day event for your next INR check with an alert at 9 AM the day before. After you set a new check date, get a fresh file for it. Each one links back to the app. If you change the times later, delete the old events and get a fresh file.
 
 ## Updating an installed copy
 
@@ -94,6 +97,18 @@ If Meds ever says "Meds didn't finish updating", close it completely and open it
 ## If the app's address changes (a repo rename)
 
 GitHub Pages serves the app at the repo's name, so renaming the repo moves the app. Before you delete an old Home Screen icon: open it, Settings → Backup → Export, and keep the file. On iPhone each Home Screen icon has its own storage; deleting the icon deletes its data. If it's already gone, Settings → Sync → Older copies on the new install lists every revision GitHub kept of the sync gist and can restore one.
+
+## Changing the Home Screen icon
+
+iPhone reads the icon once, when you add Meds to the Home Screen. Updating Meds doesn't change an icon that's already there. To get a new icon you have to remove Meds from the Home Screen and add it again, and **on iPhone each Home Screen icon has its own storage: removing it deletes that copy's data and its push subscription.** Only do it like this:
+
+1. In the old Meds: confirm Today says "Synced" just now. Then Settings → Backup → **Export** and keep the file.
+2. Remove Meds from the Home Screen. In Safari, open the URL and Share → **Add to Home Screen**.
+3. Open the new icon. Settings → Sync: paste the token and passphrase. It pulls everything back from the gist. (No sync? Settings → Backup → Import the file.)
+4. Check Today and the Meds tab look right before going further.
+5. Settings → Push reminders → **Enable**, and put the new subscription in the `PUSH_SUBSCRIPTION` repo secret in place of the old one (the old one stops working).
+
+Mac: remove Meds from the Dock (and from Applications if Safari put it there), then File → Add to Dock again. Same steps 1, 3 and 5.
 
 ## Backup
 

@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./styles.css?v=3.2">
+  <link rel="stylesheet" href="./styles.css?v=4.0">
 </head>
 <body>
   <header class="topbar">
@@ -49,6 +49,7 @@
           <label class="check"><input type="checkbox" name="morning"> Morning, with breakfast</label>
           <label class="check"><input type="checkbox" name="afternoon"> Afternoon</label>
           <label class="check"><input type="checkbox" name="evening"> Evening, with dinner</label>
+          <label class="check"><input type="checkbox" name="bedtime"> Bedtime</label>
         </fieldset>
       </div>
       <!-- One dose box in the usual case. The options below split it by meal, by weekday, or both. -->
@@ -72,6 +73,7 @@
         <textarea name="notes" rows="2" placeholder="Prescriber, pharmacy, why you take it..."></textarea>
       </label>
       <label class="check"><input type="checkbox" name="active" checked> Active (shows on Today)</label>
+      <label class="check" id="inr-block"><input type="checkbox" name="inr"> Dose set by INR checks (warfarin / Coumadin): today's dose on Today, a weekly schedule after each check, and a check-date reminder</label>
       <div class="sched-history" id="sched-history"></div>
       <div class="form-actions">
         <button type="button" class="btn danger" id="med-delete" hidden>Delete</button>
@@ -101,12 +103,42 @@
     </form>
   </dialog>
 
+  <!-- New weekly schedule for an INR-dosed med (warfarin / Coumadin), entered after each check -->
+  <dialog id="inr-dialog">
+    <form method="dialog" id="inr-form" class="form">
+      <h2 id="inr-title">New schedule</h2>
+      <p class="dialog-sub" id="inr-sub"></p>
+      <fieldset>
+        <legend>Dose each day, in mg</legend>
+        <div class="inr-week" id="inr-week"></div>
+        <small>Use 0 for a day with no dose. Decimals are fine (7.5).</small>
+      </fieldset>
+      <div class="dose-summary" id="inr-total" aria-live="polite"></div>
+      <label>Starts on
+        <input name="from" type="date" required>
+        <small>Earlier days keep the schedule they had. Doses already logged never change.</small>
+      </label>
+      <label>Taken
+        <select name="slot"></select>
+      </label>
+      <label>Next INR check
+        <input name="nextCheck" type="date">
+        <small>Today shows it, and your reminders say so the day before.</small>
+      </label>
+      <div class="form-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="inr-cancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- ?v= makes each release a new address, so no cache can hand back an older copy.
        Bump with APP_VERSION in app.js (tests/dosing.test.js checks they match). -->
-  <script src="./config.js?v=3.2"></script>
-  <script src="./sync-core.js?v=3.2"></script>
-  <script src="./app.js?v=3.2"></script>
+  <script src="./config.js?v=4.0"></script>
+  <script src="./sync-core.js?v=4.0"></script>
+  <script src="./app.js?v=4.0"></script>
 </body>
 </html>

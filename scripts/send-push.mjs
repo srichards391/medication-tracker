@@ -1,12 +1,12 @@
-// Sends the Meds morning, afternoon or evening push reminder to every subscribed device.
+// Sends the Meds morning, afternoon, evening or bedtime push reminder to every subscribed device.
 // Run by .github/workflows/push-reminders.yml. Reads:
 //   VAPID_PRIVATE_KEY  repo secret, private half of the key pair (public half is in ../config.js)
 //   PUSH_SUBSCRIPTION  repo secret, one subscription object or an array of them
-//   MORNING_TIME, AFTERNOON_TIME, EVENING_TIME  HH:MM in New York time
-//   FORCE_SLOT         morning, afternoon or evening: send right now (manual test run). Empty on scheduled runs.
+//   MORNING_TIME, AFTERNOON_TIME, EVENING_TIME, BEDTIME_TIME  HH:MM in New York time
+//   FORCE_SLOT         morning, afternoon, evening or bedtime: send right now (manual test run). Empty on scheduled runs.
 import { createRequire } from 'node:module';
 import webpush from 'web-push';
-import { dueSlot, MESSAGES, parseSubscriptions, TIME_ZONE } from './push-schedule.mjs';
+import { dueSlot, MESSAGES, parseSubscriptions, TIME_ZONE, targetDay, nyDayKey } from './push-schedule.mjs';
 
 const config = createRequire(import.meta.url)('../config.js');
 const env = process.env;
@@ -18,14 +18,15 @@ function fail(msg) {
 
 const forced = (env.FORCE_SLOT || '').trim();
 const now = new Date();
-const slot = forced || dueSlot(now, { morning: env.MORNING_TIME || '08:00', afternoon: env.AFTERNOON_TIME || '14:00', evening: env.EVENING_TIME || '18:00' });
+const times = { morning: env.MORNING_TIME || '08:00', afternoon: env.AFTERNOON_TIME || '14:00', evening: env.EVENING_TIME || '18:00', bedtime: env.BEDTIME_TIME || '23:30' };
+const slot = forced || dueSlot(now, times);
 const nyTime = now.toLocaleTimeString('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' });
 
 if (!slot) {
   console.log(`Nothing to send: it is ${nyTime} in New York, not near a reminder time. (This is normal; each reminder has two cron lines and only one matches.)`);
   process.exit(0);
 }
-if (!MESSAGES[slot]) fail(`Unknown slot "${slot}". Use morning, afternoon or evening.`);
+if (!MESSAGES[slot]) fail(`Unknown slot "${slot}". Use morning, afternoon, evening or bedtime.`);
 if (!env.VAPID_PRIVATE_KEY) fail('The VAPID_PRIVATE_KEY secret is missing. Add it under repo Settings → Secrets and variables → Actions.');
 
 let subs;
@@ -33,8 +34,10 @@ try { subs = parseSubscriptions(env.PUSH_SUBSCRIPTION); } catch (e) { fail(e.mes
 
 webpush.setVapidDetails(config.pushSubject, config.vapidPublicKey, env.VAPID_PRIVATE_KEY);
 
-const payload = JSON.stringify({ slot, ...MESSAGES[slot], url: './#today' });
-console.log(`Sending "${MESSAGES[slot].title}" at ${nyTime} New York time${forced ? ' (manual run)' : ''} to ${subs.length} device(s).`);
+// day: which day's doses the phone should show (see targetDay). A manual run uses today.
+const day = forced ? nyDayKey(now) : targetDay(now, times[slot]);
+const payload = JSON.stringify({ slot, day, ...MESSAGES[slot], url: './#today' });
+console.log(`Sending "${MESSAGES[slot].title}" for ${day} at ${nyTime} New York time${forced ? ' (manual run)' : ''} to ${subs.length} device(s).`);
 
 const problems = [];
 for (const [i, sub] of subs.entries()) {

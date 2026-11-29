@@ -35,9 +35,9 @@ export function minutesFromTarget(date, hhmm, timeZone = TIME_ZONE) {
   return d;
 }
 
-export const SLOT_IDS = ['morning', 'afternoon', 'evening'];
+export const SLOT_IDS = ['morning', 'afternoon', 'evening', 'bedtime'];
 
-// Returns 'morning', 'afternoon', 'evening', or null.
+// Returns 'morning', 'afternoon', 'evening', 'bedtime', or null.
 export function dueSlot(date, times, timeZone = TIME_ZONE) {
   for (const slot of SLOT_IDS) {
     if (!times[slot]) continue;
@@ -51,7 +51,18 @@ export const MESSAGES = {
   morning: { title: 'Morning meds', body: 'With breakfast. Tap to log.' },
   afternoon: { title: 'Afternoon meds', body: 'Time for your afternoon meds. Tap to log.' },
   evening: { title: 'Evening meds', body: 'With dinner. Tap to log.' },
+  bedtime: { title: 'Bedtime meds', body: 'Time for your bedtime meds. Tap to log.' },
 };
+
+// The New York date ("YYYY-MM-DD") a reminder is for: the day of its target time, not of the
+// moment it runs. A bedtime reminder for 11:30 PM that GitHub starts at 12:10 AM is still for
+// the night before, so the phone shows that night's doses (and that night's Coumadin dose).
+export function nyDayKey(date, timeZone = TIME_ZONE) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+export function targetDay(date, hhmm, timeZone = TIME_ZONE) {
+  return nyDayKey(new Date(date.getTime() - minutesFromTarget(date, hhmm, timeZone) * 60000), timeZone);
+}
 
 // PUSH_SUBSCRIPTION may hold one subscription object or a JSON array of them (one per device).
 export function parseSubscriptions(text) {
